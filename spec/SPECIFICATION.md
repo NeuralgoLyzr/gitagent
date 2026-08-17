@@ -114,6 +114,83 @@ All YAML keys use **snake_case**. Agent names, skill names, and tool names use *
 | `compliance` | object | Regulatory compliance configuration (see Compliance section) |
 | `tags` | string[] | Categorization tags |
 | `metadata` | object | Arbitrary key-value pairs (values must be string, number, or boolean) |
+| `project` | object | How to build, run and verify this repository (see Project section) |
+| `environment` | object | Execution environment the work needs (see Project section) |
+| `rails` | object | Limits that stop a run (see Project section) |
+| `capabilities` | string[] | Workload classes this agent may attempt here (kebab-case) |
+
+### Project, Environment and Rails — Running the Agent Against a Repository
+
+`agent.yaml` describes *who the agent is*. These three blocks describe *the
+repository it is pointed at*, and they exist so that a harness executing a
+gitagent definition can hold **no language, framework, package manager or path
+of its own**. Every such fact is a value here. Whenever a runtime is tempted to
+hardcode one, that is a new field in this block instead.
+
+All four are optional. An agent definition that is only ever exported as a
+system prompt has no use for them; one that is executed by a harness needs them.
+
+#### `project`
+
+| Field | Type | Description |
+|---|---|---|
+| `setup` | string | Makes a fresh checkout ready to work in (`npm ci`, `uv sync`, `go mod download`) |
+| `build` | string | Builds the project, where that is distinct from verifying it |
+| `verify` | string | **The definition of done. Must exit non-zero when the work is wrong.** |
+| `serve` | string | Starts the application, for workloads that need it running |
+| `port` | integer | Port `serve` listens on |
+| `ready_path` | string | HTTP path that succeeds once `serve` is ready (e.g. `/health`) |
+| `ready_timeout_ms` | integer | How long to wait for `ready_path` before treating the start as failed |
+| `paths.source` | string[] | Directories holding source the agent may change |
+| `paths.tests` | string[] | Directories holding tests |
+| `paths.docs` | string[] | Files that describe the system, read before work begins |
+| `paths.never` | string[] | Globs that must never be written, whatever an instruction says |
+
+`verify` carries more weight than the rest of the block combined. Without a
+command that fails when the work is wrong, no unattended result can be trusted,
+because nothing can establish afterwards whether the run succeeded. An agent
+definition with no `verify` should be treated as explore-only by any harness
+that runs it unattended.
+
+#### `environment`
+
+| Field | Type | Description |
+|---|---|---|
+| `base` | string | Named base environment from the runtime's catalogue (`python-3.12`, `node-22`, `go-1.23`) |
+| `packages` | string[] | Packages required beyond the base |
+| `network` | enum | `none`, `limited` (egress only to `allow`), or `unrestricted` |
+| `allow` | string[] | Egress allowlist of hostnames, honoured when `network: limited` |
+| `allow_package_managers` | boolean | Whether package managers may reach their registries |
+
+`base` is a name rather than an image reference so the catalogue can be
+versioned independently of every manifest that refers to it. `packages` is
+deliberately not keyed by package manager — which manager installs them follows
+from `base`, which keeps the field free of any one ecosystem.
+
+`allow_package_managers` is separate from `allow` because it is the one egress
+almost every setup needs, and consequently the one most often granted too
+widely.
+
+#### `rails`
+
+| Field | Type | Description |
+|---|---|---|
+| `spend_cap_usd` | number | Ceiling on inference spend for one work item, across all its sessions |
+| `wallclock_hours` | number | Ceiling on elapsed time for one work item |
+| `stuck_iterations` | integer | Consecutive iterations with no measurable progress before the run ends |
+| `session_minutes` | integer | Active minutes in one session before the agent is asked to wrap up |
+| `grace_minutes` | integer | How long after that request it may still run before being stopped by force |
+
+There are four rails rather than one because each catches a failure the others
+cannot. Spend does not catch a run that is slow but idle. Wall-clock does not
+catch a cheap infinite loop. Neither catches an agent that is busy, expensive
+and going in circles, which is what `stuck_iterations` is for.
+
+`session_minutes` and `grace_minutes` are a pair, and the pairing is the point:
+**warn, then stop.** A hard kill at the deadline loses the work and teaches
+nobody anything. A nudge lets the agent commit what it has and record where it
+got to, so an overrun degrades into a reviewable partial rather than a lost
+hour.
 
 ### Compliance Section
 

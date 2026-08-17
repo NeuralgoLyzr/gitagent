@@ -238,11 +238,155 @@
           { "type": "boolean" }
         ]
       }
+    },
+    "project": { "$ref": "#/$defs/project_config" },
+    "environment": { "$ref": "#/$defs/environment_config" },
+    "rails": { "$ref": "#/$defs/rails_config" },
+    "capabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9-]*$"
+      },
+      "uniqueItems": true,
+      "description": "Workload classes this agent may attempt in this repository. A harness refuses anything not listed, so an unlisted capability is denied rather than assumed."
     }
   },
   "additionalProperties": false,
 
   "$defs": {
+    "project_config": {
+      "type": "object",
+      "description": "How to build, run and verify THIS repository. Exists so a harness can hold no language, framework, package manager or path of its own: every stack-specific fact is a value here. Anything a runtime would otherwise hardcode belongs in this block.",
+      "properties": {
+        "setup": {
+          "type": "string",
+          "description": "Command that makes a fresh checkout ready to work in (e.g. 'npm ci', 'uv sync --all-extras --dev', 'go mod download')."
+        },
+        "build": {
+          "type": "string",
+          "description": "Command that builds the project, where building is a distinct step from verifying."
+        },
+        "verify": {
+          "type": "string",
+          "description": "The definition of done. MUST exit non-zero when the work is wrong. This is the single most important field in the block: without it no result can be trusted unattended, because nothing can tell whether an unsupervised run succeeded."
+        },
+        "serve": {
+          "type": "string",
+          "description": "Command that starts the application, for workloads that need it running. Optional; its absence disables those workloads rather than failing them."
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "Port 'serve' listens on."
+        },
+        "ready_path": {
+          "type": "string",
+          "description": "HTTP path that returns success once 'serve' is ready to receive traffic (e.g. '/health')."
+        },
+        "ready_timeout_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How long to wait for ready_path before treating the start as failed."
+        },
+        "paths": {
+          "type": "object",
+          "description": "Where things are, in this repository's own terms. Never inferred from convention.",
+          "properties": {
+            "source": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Directories holding source the agent may change."
+            },
+            "tests": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Directories holding tests."
+            },
+            "docs": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Files and directories that describe the system, read before work begins."
+            },
+            "never": {
+              "type": "array",
+              "items": { "type": "string" },
+              "description": "Glob patterns that must never be written, whatever an instruction says. Advisory in the schema; a conforming runtime is expected to enforce it."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+
+    "environment_config": {
+      "type": "object",
+      "description": "The execution environment a conforming runtime should provide. Declarative: it describes what the work needs, not how to provision it.",
+      "properties": {
+        "base": {
+          "type": "string",
+          "description": "Named base environment from the runtime's catalogue (e.g. 'python-3.12', 'node-22', 'go-1.23'). A name, not an image reference, so the catalogue can be versioned independently."
+        },
+        "packages": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true,
+          "description": "Additional packages required beyond the base. Deliberately not keyed by package manager: which manager installs them follows from 'base', keeping this field free of any one ecosystem."
+        },
+        "network": {
+          "type": "string",
+          "enum": ["none", "limited", "unrestricted"],
+          "description": "'none': no egress. 'limited': egress only to hosts in 'allow'. 'unrestricted': unbounded egress, which should require a named, expiring exception."
+        },
+        "allow": {
+          "type": "array",
+          "items": { "type": "string" },
+          "uniqueItems": true,
+          "description": "Egress allowlist of hostnames, honoured when network is 'limited'."
+        },
+        "allow_package_managers": {
+          "type": "boolean",
+          "description": "Whether package managers may reach their registries. Separate from 'allow' because it is the one egress almost every setup needs and the one most often granted too widely."
+        }
+      },
+      "additionalProperties": false
+    },
+
+    "rails_config": {
+      "type": "object",
+      "description": "Limits that stop a run. Each catches a failure the others cannot: spend does not catch a slow idle run, wall-clock does not catch a cheap infinite loop, and neither catches an agent that is busy, expensive and going in circles.",
+      "properties": {
+        "spend_cap_usd": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Ceiling on inference spend for one work item, across all its sessions."
+        },
+        "wallclock_hours": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "description": "Ceiling on elapsed time for one work item. Catches work stalled on something external."
+        },
+        "stuck_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Consecutive iterations with no measurable progress before the run ends. The rail that catches circling, which time and spend both miss."
+        },
+        "session_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Active minutes in one session before the agent is asked to wrap up."
+        },
+        "grace_minutes": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "How long after that request the agent may still be running before it is stopped by force. Warn-then-stop rather than a hard kill at the deadline: a nudge lets the agent commit what it has and record where it got to, so an overrun degrades into a reviewable partial instead of a lost hour."
+        }
+      },
+      "additionalProperties": false
+    },
+
     "dependency": {
       "type": "object",
       "required": ["name", "source"],

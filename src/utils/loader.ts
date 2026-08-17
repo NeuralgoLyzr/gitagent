@@ -64,6 +64,60 @@ export interface AgentManifest {
   compliance?: ComplianceConfig;
   tags?: string[];
   metadata?: Record<string, unknown>;
+  project?: ProjectConfig;
+  environment?: EnvironmentConfig;
+  rails?: RailsConfig;
+  capabilities?: string[];
+}
+
+/**
+ * How to build, run and verify one specific repository.
+ *
+ * The reason this lives in the manifest rather than in a runtime: a harness that
+ * hardcodes a language, a framework, a package manager or a path can only ever
+ * serve the stack it was written for. Every such fact is a value here, so the
+ * same harness works against a Python service, a Go binary and a React app
+ * without forking.
+ */
+export interface ProjectConfig {
+  setup?: string;
+  build?: string;
+  /** The definition of done. Must exit non-zero when the work is wrong. */
+  verify?: string;
+  serve?: string;
+  port?: number;
+  ready_path?: string;
+  ready_timeout_ms?: number;
+  paths?: {
+    source?: string[];
+    tests?: string[];
+    docs?: string[];
+    /** Globs that must never be written, whatever an instruction says. */
+    never?: string[];
+  };
+}
+
+export interface EnvironmentConfig {
+  base?: string;
+  /** Not keyed by package manager: which one installs these follows from `base`. */
+  packages?: string[];
+  network?: 'none' | 'limited' | 'unrestricted';
+  allow?: string[];
+  allow_package_managers?: boolean;
+}
+
+/**
+ * Limits that stop a run. Each catches something the others cannot, which is
+ * why there are four rather than one.
+ */
+export interface RailsConfig {
+  spend_cap_usd?: number;
+  wallclock_hours?: number;
+  /** Catches circling, which neither time nor spend detects. */
+  stuck_iterations?: number;
+  session_minutes?: number;
+  /** Warn, then stop. A hard kill at the deadline loses the work. */
+  grace_minutes?: number;
 }
 
 export interface ComplianceConfig {
